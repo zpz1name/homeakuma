@@ -1,0 +1,403 @@
+﻿
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Akuma Admin</title>
+
+<link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+/>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 30px;
+    font-family: Arial, sans-serif;
+    background: #080b14;
+    color: white;
+}
+
+h1,
+h2 {
+    margin-top: 0;
+}
+
+h2 {
+    margin-top: 35px;
+}
+
+button {
+    padding: 12px 20px;
+    border: 0;
+    border-radius: 8px;
+    background: #6c63ff;
+    color: white;
+    cursor: pointer;
+    margin-right: 10px;
+    margin-bottom: 20px;
+}
+
+button:hover {
+    opacity: 0.9;
+}
+
+#message,
+#visitMessage {
+    margin-bottom: 20px;
+}
+
+#map {
+    width: 100%;
+    height: 500px;
+    border-radius: 15px;
+    margin-bottom: 25px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #111727;
+    margin-bottom: 30px;
+}
+
+th,
+td {
+    padding: 14px;
+    border-bottom: 1px solid #2a3040;
+    text-align: left;
+}
+
+th {
+    color: #9b96ff;
+}
+
+.empty {
+    text-align: center;
+    padding: 25px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>ðŸ”¥ Akuma Admin</h1>
+
+<button onclick="loadEverything()">
+    Actualiser
+</button>
+
+<div id="message">
+    Chargement...
+</div>
+
+<div id="map"></div>
+
+<h2>ðŸ“ Positions GPS</h2>
+
+<table>
+<thead>
+<tr>
+    <th>Date</th>
+    <th>Bouton</th>
+    <th>Latitude</th>
+    <th>Longitude</th>
+    <th>PrÃ©cision</th>
+</tr>
+</thead>
+
+<tbody id="positions"></tbody>
+</table>
+
+<h2>ðŸŒ Visites / IP</h2>
+
+<div id="visitMessage">
+    Chargement...
+</div>
+
+<table>
+<thead>
+<tr>
+    <th>Date</th>
+    <th>Adresse IP</th>
+</tr>
+</thead>
+
+<tbody id="visits"></tbody>
+</table>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+
+let map;
+let markers = [];
+
+// ===============================
+// CARTE
+// ===============================
+
+function initMap() {
+
+    map = L.map("map").setView(
+        [46.603354, 1.888334],
+        6
+    );
+
+    L.tileLayer(
+        "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+        {
+            attribution:
+                "&copy; OpenStreetMap contributors"
+        }
+    ).addTo(map);
+}
+
+// ===============================
+// POSITIONS GPS
+// ===============================
+
+async function loadPositions() {
+
+    const message =
+        document.getElementById("message");
+
+    const tbody =
+        document.getElementById("positions");
+
+    try {
+
+        const response =
+            await fetch("/api/positions");
+
+        if (!response.ok) {
+            throw new Error(
+                "HTTP " + response.status
+            );
+        }
+
+        const positions =
+            await response.json();
+
+        tbody.innerHTML = "";
+
+        markers.forEach(marker => {
+            map.removeLayer(marker);
+        });
+
+        markers = [];
+
+        const validPositions = [];
+
+        positions.forEach(position => {
+
+            const latitude =
+                Number(position.latitude);
+
+            const longitude =
+                Number(position.longitude);
+
+            const hasGPS =
+                Number.isFinite(latitude) &&
+                Number.isFinite(longitude);
+
+            const row =
+                document.createElement("tr");
+
+            row.innerHTML = `
+                <td>
+                    ${new Date(position.date)
+                    .toLocaleString("fr-FR")}
+                </td>
+
+                <td>
+                    ${position.bouton || "Inconnu"}
+                </td>
+
+                <td>
+                    ${hasGPS
+                        ? latitude.toFixed(6)
+                        : "â€”"}
+                </td>
+
+                <td>
+                    ${hasGPS
+                        ? longitude.toFixed(6)
+                        : "â€”"}
+                </td>
+
+                <td>
+                    ${
+                        position.accuracy
+                        ? Math.round(position.accuracy) + " m"
+                        : "â€”"
+                    }
+                </td>
+            `;
+
+            tbody.appendChild(row);
+
+            if (hasGPS) {
+
+                validPositions.push([
+                    latitude,
+                    longitude
+                ]);
+
+                const marker =
+                    L.marker([
+                        latitude,
+                        longitude
+                    ]).addTo(map);
+
+                marker.bindPopup(`
+                    <strong>
+                        ${position.bouton || "Inconnu"}
+                    </strong>
+                    <br>
+                    Latitude :
+                    ${latitude.toFixed(6)}
+                    <br>
+                    Longitude :
+                    ${longitude.toFixed(6)}
+                    <br>
+                    PrÃ©cision :
+                    ${
+                        position.accuracy
+                        ? Math.round(position.accuracy) + " m"
+                        : "â€”"
+                    }
+                    <br>
+                    ${new Date(position.date)
+                    .toLocaleString("fr-FR")}
+                `);
+
+                markers.push(marker);
+            }
+        });
+
+        message.textContent =
+            positions.length +
+            " enregistrement(s) GPS â€” " +
+            validPositions.length +
+            " avec coordonnÃ©es";
+
+        if (validPositions.length > 0) {
+
+            map.fitBounds(
+                validPositions,
+                {
+                    padding: [40, 40]
+                }
+            );
+        }
+
+    } catch (error) {
+
+        console.error(error);
+
+        message.textContent =
+            "Erreur GPS : " + error.message;
+    }
+}
+
+// ===============================
+// VISITES / IP
+// ===============================
+
+async function loadVisits() {
+
+    const message =
+        document.getElementById("visitMessage");
+
+    const tbody =
+        document.getElementById("visits");
+
+    try {
+
+        const response =
+            await fetch("/api/visits");
+
+        if (!response.ok) {
+            throw new Error(
+                "HTTP " + response.status
+            );
+        }
+
+        const visits =
+            await response.json();
+
+        tbody.innerHTML = "";
+
+        visits
+            .slice()
+            .reverse()
+            .forEach(visit => {
+
+                const row =
+                    document.createElement("tr");
+
+                row.innerHTML = `
+                    <td>
+                        ${new Date(visit.date)
+                        .toLocaleString("fr-FR")}
+                    </td>
+
+                    <td>
+                        ${visit.ip || "Inconnue"}
+                    </td>
+                `;
+
+                tbody.appendChild(row);
+            });
+
+        message.textContent =
+            visits.length +
+            " visite(s) enregistrÃ©e(s)";
+
+        if (visits.length === 0) {
+
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="2" class="empty">
+                        Aucune visite.
+                    </td>
+                </tr>
+            `;
+        }
+
+    } catch (error) {
+
+        console.error(error);
+
+        message.textContent =
+            "Erreur IP : " + error.message;
+    }
+}
+
+// ===============================
+// CHARGEMENT
+// ===============================
+
+async function loadEverything() {
+
+    await loadPositions();
+    await loadVisits();
+}
+
+initMap();
+loadEverything();
+
+</script>
+
+</body>
+</html>
+
+
